@@ -37,6 +37,7 @@
 #include "xboard.h"
 #include "syzygy/tbprobe.h"
 #include "egtb/tb_reader.h"
+#include "egtb/elements.h"
 
 namespace Stockfish {
 
@@ -824,7 +825,7 @@ namespace {
         if (   piecesCount <= TB::Cardinality
             && !TB_Reader::tb_cache.empty()
             //&& pos.rule50_count() == 0
-            && Options["UCI_Variant"] == "antichess"
+            && Options["UCI_Variant"] == TB_VARIANT_NAME.data() // a literal, null-terminated
             && !pos.can_castle(ANY_CASTLING))
         {
             int16_t val = egtb::NONE;
@@ -845,9 +846,17 @@ namespace {
 
                 int drawScore = TB::UseRule50 ? 1 : 0;
 
+                // val: plies to the end of the game, > 0 if the side to move wins. 0 is a
+                // game end: antichess: a win (no pieces or no moves left), atomic: a loss
+                // (checkmated)
+#ifdef ATOMIC
+                const bool is_win = val > 0;
+#else
+                const bool is_win = val >= 0;
+#endif
                 // use the range VALUE_MATE_IN_MAX_PLY to VALUE_TB_WIN_IN_MAX_PLY to score
                 value = val == egtb::DRAW ? VALUE_DRAW
-                    : val >= 0 ? VALUE_MATE - (int)val - ss->ply
+                    : is_win ? VALUE_MATE - (int)val - ss->ply
                     : -VALUE_MATE - (int)val + ss->ply;
                 Bound b = BOUND_EXACT;
 

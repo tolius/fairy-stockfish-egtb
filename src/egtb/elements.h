@@ -19,7 +19,18 @@ namespace egtb
 #endif
 
 	// Variant of the build: ANTI (antichess, .an0x files) or ATOMIC (.at0x files)
-#ifndef USE_FAIRY_SF
+#ifdef USE_FAIRY_SF
+	// Fairy-Stockfish chooses the variant at run time (UCI_Variant); the tables are
+	// probed only in the variant of the build (antichess unless ATOMIC is defined)
+#if defined(ANTI) && defined(ATOMIC)
+#error "define at most one of ANTI and ATOMIC"
+#endif
+#ifdef ATOMIC
+	constexpr string_view TB_VARIANT_NAME = "atomic";
+#else
+	constexpr string_view TB_VARIANT_NAME = "antichess";
+#endif
+#else
 #if defined(ANTI) == defined(ATOMIC)
 #error "define exactly one of ANTI and ATOMIC"
 #endif

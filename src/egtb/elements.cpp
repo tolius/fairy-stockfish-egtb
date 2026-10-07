@@ -94,7 +94,27 @@ bool is_ep_position(const Position& pos)
 		return false;
 }
 
-#ifdef ATOMIC
+#if defined(ATOMIC) && defined(USE_FAIRY_SF)
+// Game end for the side to move (atomic in Fairy-Stockfish: the king is a pseudo-royal
+// commoner, and an exploded king is an extinction). Checkmate as in
+// Position::stalemate_value(): no legal moves and our king is attacked and not next to
+// the opponent's king. Stalemate is a draw.
+bool is_atomic_win(const Position& pos)
+{
+	return !pos.count<COMMONER>(~pos.side_to_move()); // the opponent's king has exploded
+}
+bool is_atomic_loss(const Position& pos)
+{
+	if (is_atomic_win(pos))
+		return false;
+	return !pos.count<COMMONER>(pos.side_to_move()) // our king has exploded
+		|| (MoveList<LEGAL>(pos).size() == 0 && pos.stalemate_value() == -VALUE_MATE); // checkmate
+}
+bool is_atomic_end(const Position& pos)
+{
+	return is_atomic_win(pos) || is_atomic_loss(pos);
+}
+#elif defined(ATOMIC)
 // Game end for the side to move (atomic). Both kings are on the board in every
 // table position, so these only happen after a move: a capture that explodes a
 // king, or a checkmate. Stalemate is a draw (the Syzygy WDL is 0).

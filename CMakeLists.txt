@@ -8,6 +8,16 @@ endif()
 
 set(IS_SOLVER ON)
 
+# Variant of the endgame tablebases (probed only in that UCI_Variant), as in egtb_cpp:
+# ANTI (antichess, .an2 files, executable fairySF_egtb_antichess*) or ATOMIC (atomic,
+# .at2 files, executable fairySF_egtb_atomic*)
+set(EGTB_VARIANT "ANTI" CACHE STRING "Variant: ANTI or ATOMIC")
+set_property(CACHE EGTB_VARIANT PROPERTY STRINGS ANTI ATOMIC)
+if(NOT EGTB_VARIANT MATCHES "^(ANTI|ATOMIC)$")
+	message(FATAL_ERROR "EGTB_VARIANT must be ANTI or ATOMIC, not '${EGTB_VARIANT}'")
+endif()
+message(STATUS "EGTB variant: ${EGTB_VARIANT}")
+
 add_subdirectory(src/egtb/dictzip)
 
 project(fairySF_egtb LANGUAGES CXX)
@@ -77,6 +87,7 @@ target_compile_definitions(${PROJECT_NAME}
 	PRIVATE USE_POPCNT
 	PRIVATE USE_PEXT
 	PRIVATE USE_FAIRY_SF
+	PRIVATE ${EGTB_VARIANT}
 	PRIVATE NNUE_EMBEDDING_OFF
 	PRIVATE UCI_INFO_OUTPUT
 )
@@ -115,8 +126,14 @@ else()
 	set(suff_solver "_li")
 endif()
 
+if(EGTB_VARIANT STREQUAL "ATOMIC")
+	set(suff_variant "_atomic")
+else()
+	set(suff_variant "_antichess")
+endif()
+
 set_target_properties(${PROJECT_NAME} PROPERTIES
-	OUTPUT_NAME "${PROJECT_NAME}${suff_arch}${suff_solver}"
+	OUTPUT_NAME "${PROJECT_NAME}${suff_variant}${suff_arch}${suff_solver}"
 )
 
 if (WIN32)

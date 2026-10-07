@@ -444,7 +444,7 @@ tuple<bool, int16_t, uint8_t> TB_Reader::probe_ep(Position& board)
 		bool is_zeroing = is_capture || type_of(board.moved_piece(m)) == PAWN;
 		StateInfo st;
 		board.do_move(m, st);
-#ifdef USE_FAIRY_SF
+#if defined(USE_FAIRY_SF) && !defined(ATOMIC)
 		Value res = get_anti_res(board);
 		bool is_loss = (res == -VALUE_MATE);
 		bool is_win = !is_loss && (res == VALUE_MATE || MoveList<LEGAL>(board).size() == 0);

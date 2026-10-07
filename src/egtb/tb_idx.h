@@ -49,7 +49,9 @@ struct PairsData
 struct TBTable
 {
     static constexpr int Sides = 2;
-#ifdef USE_FAIRY_SF
+#if defined(USE_FAIRY_SF) && defined(ATOMIC)
+    static constexpr std::string_view variant = "atomic";
+#elif defined(USE_FAIRY_SF)
     static constexpr std::string_view variant = "antichess";
 #elif defined(ATOMIC)
     static constexpr Variant variant = ATOMIC_VARIANT;
