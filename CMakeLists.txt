@@ -88,7 +88,7 @@ endif()
 
 if (WIN32)
 	target_link_libraries(${PROJECT_NAME}
-		$<TARGET_OBJECTS:dictzip>
+		dictzip # with zlib-ng (linked by dictzip)
 	)
 else()
 	target_compile_definitions(${PROJECT_NAME}
@@ -96,7 +96,7 @@ else()
 	)
 	find_package(Threads REQUIRED)
 	target_link_libraries(${PROJECT_NAME}
-		$<TARGET_OBJECTS:dictzip>
+		dictzip # with zlib-ng (linked by dictzip)
 		Threads::Threads
 		-lstdc++fs
 	)

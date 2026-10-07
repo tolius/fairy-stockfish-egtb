@@ -17,22 +17,18 @@ file(GLOB SRC_APP
 set(APP_SRC ${SRC_APP})
 SOURCE_GROUP ("src" FILES ${APP_SRC})
 
-file(GLOB SRC_ZLIB
-	zlib/*.c
-	zlib/*.h
-)
-set(ZLIB_SRC ${SRC_ZLIB})
-SOURCE_GROUP ("zlib" FILES ${ZLIB_SRC})
-
-include_directories(
-	zlib
-)
+# zlib-ng 2.3.3 (source without test, doc, tools, configure, Makefile.in), zlib API
+set(ZLIB_COMPAT ON)
+set(BUILD_SHARED_LIBS OFF)
+set(BUILD_TESTING OFF)
+set(WITH_GTEST OFF)
+add_subdirectory(zlib-ng EXCLUDE_FROM_ALL)
 
 add_library(${PROJECT_NAME} OBJECT
 	${APP_SRC}
-	${ZLIB_SRC}
 )
 set_property(TARGET ${PROJECT_NAME} PROPERTY POSITION_INDEPENDENT_CODE 1)
+target_link_libraries(${PROJECT_NAME} PUBLIC zlib-ng::zlibstatic)
 
 if (WIN32)
 	target_compile_definitions(${PROJECT_NAME}
