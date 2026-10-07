@@ -29,3 +29,4 @@ pyffish.egg-info
 .vscode
 .idea
 .vs/
+CMakePresets.json
