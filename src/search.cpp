@@ -2149,7 +2149,11 @@ void Tablebases::rank_root_moves(Position& pos, Search::RootMoves& rootMoves) {
         ProbeDepth = 0;
     }
 
-    if (Cardinality >= popcount(pos.pieces()) && !pos.can_castle(ANY_CASTLING))
+    // Syzygy tables are for chess only (as in search()): in other variants the KvK
+    // shortcut would rank every 2-piece root as a draw and switch off probing
+    if (   Cardinality >= popcount(pos.pieces())
+        && !pos.can_castle(ANY_CASTLING)
+        && Options["UCI_Variant"] == "chess")
     {
         // Rank moves using DTZ tables
         RootInTB = root_probe(pos, rootMoves);
