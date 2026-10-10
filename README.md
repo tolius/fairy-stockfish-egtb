@@ -1,7 +1,9 @@
-# Fairy-Stockfish + Antichess DTW EGTB
+# Fairy-Stockfish + Antichess / Atomic DTW EGTB
 
-This version is a [clone](https://github.com/fairy-stockfish/Fairy-Stockfish/tree/f474f12af3786a98393227e0b4b335434c5b8880) of the original program with added ability to work with antichess endgame tablebases with DTW (Depth To Win) metric.
+This version is a [clone](https://github.com/fairy-stockfish/Fairy-Stockfish/tree/f474f12af3786a98393227e0b4b335434c5b8880) of the original program with added ability to work with antichess and atomic endgame tablebases with DTW (Depth To Win) metric.
 The program is intended to be used as an engine for [Solver](https://github.com/tolius/solver).
+
+The variant of the tablebases is chosen at compile time with the CMake option `EGTB_VARIANT`: `ANTI` (antichess, `.an2` files, 2-4 pieces) or `ATOMIC` (atomic, `.at2` files, 3-5 pieces; the engine name contains "atomic"). The tables are read from the `SyzygyPath` folder and probed up to `SyzygyProbeLimit` pieces.
 Original code and other information is available [here](https://github.com/fairy-stockfish/Fairy-Stockfish).
 
 ## Overview

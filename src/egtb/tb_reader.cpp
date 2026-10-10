@@ -226,15 +226,16 @@ void TB_Reader::read_val_12bit(char* p_bytes, size_t key, const char* p_data) co
 		p_bytes[0] = ((p_data[0] & 8) ? 0xF0 : 0x00) | (p_data[0] & 0x0F);
 		p_bytes[1] = reinterpret_cast<const uint8_t&>(p_data[1]);
 	}
-	if (p_bytes[0] == (B12_DRAW >> 8) && p_bytes[1] == (B12_DRAW & 0xFF)) {
+	const uint8_t lo = reinterpret_cast<const uint8_t&>(p_bytes[1]);
+	if (p_bytes[0] == (B12_DRAW >> 8) && lo == (B12_DRAW & 0xFF)) {
 		p_bytes[0] = DRAW >> 8;
 		p_bytes[1] = DRAW & 0xFF;
 	}
-	else if (p_bytes[0] == (B12_NONE >> 8) && p_bytes[1] == (B12_NONE & 0xFF)) {
+	else if (p_bytes[0] == (B12_NONE >> 8) && lo == (B12_NONE & 0xFF)) {
 		p_bytes[0] = NONE >> 8;
 		p_bytes[1] = NONE & 0xFF;
 	}
-	else if (p_bytes[0] == (B12_EMPTY >> 8) && p_bytes[1] == (B12_EMPTY & 0xFF)) {
+	else if (p_bytes[0] == (B12_EMPTY >> 8) && lo == (B12_EMPTY & 0xFF)) {
 		p_bytes[0] = EMPTY >> 8;
 		p_bytes[1] = EMPTY & 0xFF;
 	}

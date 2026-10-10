@@ -147,6 +147,9 @@ string engine_info(bool to_uci, bool to_xboard) {
   stringstream ss, date(__DATE__); // From compiler, format is "Sep 21 2008"
 
   ss << "Fairy-Stockfish " << Version << setfill('0');
+#ifdef ATOMIC
+  ss << "atomic ";
+#endif
 
   if (Version.empty())
   {
