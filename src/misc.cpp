@@ -149,6 +149,8 @@ string engine_info(bool to_uci, bool to_xboard) {
   ss << "Fairy-Stockfish " << Version << setfill('0');
 #ifdef ATOMIC
   ss << "atomic ";
+#else
+  ss << "antichess ";
 #endif
 
   if (Version.empty())

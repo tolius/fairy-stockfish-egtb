@@ -1,9 +1,10 @@
 # Fairy-Stockfish + Antichess / Atomic DTW EGTB
 
-This version is a [clone](https://github.com/fairy-stockfish/Fairy-Stockfish/tree/f474f12af3786a98393227e0b4b335434c5b8880) of the original program with added ability to work with antichess and atomic endgame tablebases with DTW (Depth To Win) metric.
+This version is a [clone](https://github.com/fairy-stockfish/Fairy-Stockfish/tree/9f778da667f6e07dae1e85d3e2ea204fc6dee94d) of the original program with added ability to work with antichess and atomic endgame tablebases with DTW (Depth To Win) metric.
 The program is intended to be used as an engine for [Solver](https://github.com/tolius/solver).
 
 The variant of the tablebases is chosen at compile time with the CMake option `EGTB_VARIANT`: `ANTI` (antichess, `.an2` files, 2-4 pieces) or `ATOMIC` (atomic, `.at2` files, 3-5 pieces; the engine name contains "atomic"). The tables are read from the `SyzygyPath` folder and probed up to `SyzygyProbeLimit` pieces.
+In clearly winning positions (a root score of at least +15 pawns), the atomic build searches for mates: moves that threaten to blast the enemy king are extended and not reduced, like checks, a leaf whose king can be blasted is searched one ply deeper, and the classical evaluation is used instead of NNUE.
 Original code and other information is available [here](https://github.com/fairy-stockfish/Fairy-Stockfish).
 
 ## Overview
@@ -12,18 +13,18 @@ Fairy-Stockfish is a chess variant engine derived from [Stockfish](https://githu
 
 ## Terms of use
 
-Stockfish is free, and distributed under the **GNU General Public License version 3**
+Fairy-Stockfish is free, and distributed under the **GNU General Public License version 3**
 (GPL v3). Essentially, this means you are free to do almost exactly
 what you want with the program, including distributing it among your
 friends, making it available for download from your website, selling
 it (either by itself or as part of some bigger software package), or
 using it as the starting point for a software project of your own.
 
-The only real limitation is that whenever you distribute Stockfish in
+The only real limitation is that whenever you distribute Fairy-Stockfish in
 some way, you MUST always include the full source code, or a pointer
 to where the source code can be found, to generate the exact binary
 you are distributing. If you make any changes to the source code,
 these changes must also be made available under the GPL.
 
 For full details, read the copy of the GPL v3 found in the file named
-[*Copying.txt*](https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt).
+[*Copying.txt*](https://github.com/fairy-stockfish/Fairy-Stockfish/blob/master/Copying.txt).
