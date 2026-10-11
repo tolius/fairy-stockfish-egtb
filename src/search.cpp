@@ -73,6 +73,33 @@ namespace {
     return Value(214 * (d - improving));
   }
 
+  // Mate search (atomic build). In clearly winning positions, a move that threatens to
+  // blast the enemy king is treated like a check (extended, not reduced), and a leaf whose
+  // king can be blasted is searched one ply deeper instead of going to the qsearch.
+  // In atomic such threats are not checks, so the search used to reduce and prune them.
+#ifdef ATOMIC
+  constexpr bool MateSearch = true;
+#else
+  constexpr bool MateSearch = false;
+#endif
+  // Root score of the previous iteration to switch the mate search on
+  constexpr Value MateSearchScore = Value(15 * PawnValueEg);
+
+  // Can the opponent blast the king of the side to move: capture a piece next to it (or the
+  // king itself) without blasting its own king? The atomic king is a pseudo-royal commoner.
+  bool blast_threat(const Position& pos) {
+    Color us = pos.side_to_move(), them = ~us;
+    if (pos.count<COMMONER>(us) != 1 || pos.count<COMMONER>(them) != 1)
+        return false;
+    Square ksq = pos.square<COMMONER>(us);
+    Bitboard targets =  ((attacks_bb<KING>(ksq) & pos.pieces(us)) | ksq)
+                      & ~attacks_bb<KING>(pos.square<COMMONER>(them));
+    while (targets)
+        if (pos.attackers_to(pop_lsb(targets), them) & ~pos.pieces(them, COMMONER))
+            return true;
+    return false;
+  }
+
   // Reductions lookup table, initialized at startup
   int Reductions[MAX_MOVES]; // [depth or moveNumber]
 
@@ -384,6 +411,7 @@ void Thread::search() {
       multiPV = std::max(multiPV, (size_t)4);
 
   multiPV = std::min(multiPV, rootMoves.size());
+  mateSearch = false;
   ttHitAverage = TtHitAverageWindow * TtHitAverageResolution / 2;
 
   trend = SCORE_ZERO;
@@ -403,6 +431,12 @@ void Thread::search() {
       // all the move scores except the (new) PV are set to -VALUE_INFINITE.
       for (RootMove& rm : rootMoves)
           rm.previousScore = rm.score;
+
+      mateSearch =    MateSearch
+                   && rootPos.blast_on_capture()
+                   && rootDepth > 6
+                   && rootMoves[0].previousScore >= MateSearchScore
+                   && rootMoves[0].previousScore < VALUE_INFINITE;
 
       size_t pvFirst = 0;
       pvLast = 0;
@@ -677,7 +711,16 @@ namespace {
 
     // Dive into quiescence search when the depth reaches zero
     if (depth <= 0)
-        return qsearch<PvNode ? PV : NonPV>(pos, ss, alpha, beta);
+    {
+        // Mate search: a leaf whose king can be blasted is searched one ply deeper
+        Thread* th = pos.this_thread();
+        if (  !th->mateSearch
+            || pos.checkers()
+            || ss->ply >= 2 * th->rootDepth
+            || !blast_threat(pos))
+            return qsearch<PvNode ? PV : NonPV>(pos, ss, alpha, beta);
+        depth = 1;
+    }
 
     assert(-VALUE_INFINITE <= alpha && alpha < beta && beta <= VALUE_INFINITE);
     assert(PvNode || (alpha == beta - 1));
@@ -1326,6 +1369,11 @@ moves_loop: // When in check, search starts from here
       // Step 15. Make the move
       pos.do_move(move, st, givesCheck);
 
+      // Mate search: a move that threatens to blast the enemy king is extended and not reduced
+      bool blastThreat = thisThread->mateSearch && !givesCheck && blast_threat(pos);
+      if (blastThreat && extension == 0)
+          newDepth++;
+
       // Step 16. Late moves reduction / extension (LMR, ~200 Elo)
       // We use various heuristics for the sons of a node after the first son has
       // been searched. In general we would like to reduce them, but there are many
@@ -1336,7 +1384,8 @@ moves_loop: // When in check, search starts from here
           && (  !captureOrPromotion
               || (cutNode && (ss-1)->moveCount > 1)
               || !ss->ttPv)
-          && (!PvNode || ss->ply > 1 || thisThread->id() % 4 != 3))
+          && (!PvNode || ss->ply > 1 || thisThread->id() % 4 != 3)
+          && !blastThreat)
       {
           Depth r = reduction(improving, depth, moveCount);
 

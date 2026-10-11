@@ -4,7 +4,7 @@ This version is a [clone](https://github.com/fairy-stockfish/Fairy-Stockfish/tre
 The program is intended to be used as an engine for [Solver](https://github.com/tolius/solver).
 
 The variant of the tablebases is chosen at compile time with the CMake option `EGTB_VARIANT`: `ANTI` (antichess, `.an2` files, 2-4 pieces) or `ATOMIC` (atomic, `.at2` files, 3-5 pieces; the engine name contains "atomic"). The tables are read from the `SyzygyPath` folder and probed up to `SyzygyProbeLimit` pieces.
-In clearly winning positions (a root score of at least +15 pawns), the atomic build searches for mates: moves that threaten to blast the enemy king are extended and not reduced, like checks, a leaf whose king can be blasted is searched one ply deeper, and the classical evaluation is used instead of NNUE.
+In clearly winning positions (a root score of at least +15 pawns), the atomic build searches for mates: moves that threaten to blast the enemy king are extended and not reduced, like checks, and a leaf whose king can be blasted is searched one ply deeper.
 Original code and other information is available [here](https://github.com/fairy-stockfish/Fairy-Stockfish).
 
 ## Overview
