@@ -63,6 +63,7 @@ public:
   uint64_t ttHitAverage;
   int selDepth, nmpMinPly;
   bool mateSearch = false;
+  bool mateProof = false;
   Color nmpColor;
   std::atomic<uint64_t> nodes, tbHits, bestMoveChanges;
 

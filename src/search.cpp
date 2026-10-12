@@ -77,6 +77,11 @@ namespace {
   // blast the enemy king is treated like a check (extended, not reduced), and a leaf whose
   // king can be blasted is searched one ply deeper instead of going to the qsearch.
   // In atomic such threats are not checks, so the search used to reduce and prune them.
+  // Once on, the mate search stays on for the rest of the search, and all threads except the
+  // main thread search only for mates ("mate proof": a root window above all non-mate scores,
+  // no futility pruning, ProbCut or null move pruning). The main thread searches normally,
+  // so the GUI still gets centipawn scores; mates found by the other threads reach it via
+  // the TT. With one thread only the blast threats are used.
 #ifdef ATOMIC
   constexpr bool MateSearch = true;
 #else
@@ -412,6 +417,7 @@ void Thread::search() {
 
   multiPV = std::min(multiPV, rootMoves.size());
   mateSearch = false;
+  mateProof = false;
   ttHitAverage = TtHitAverageWindow * TtHitAverageResolution / 2;
 
   trend = SCORE_ZERO;
@@ -432,11 +438,13 @@ void Thread::search() {
       for (RootMove& rm : rootMoves)
           rm.previousScore = rm.score;
 
-      mateSearch =    MateSearch
-                   && rootPos.blast_on_capture()
-                   && rootDepth > 6
-                   && rootMoves[0].previousScore >= MateSearchScore
-                   && rootMoves[0].previousScore < VALUE_INFINITE;
+      mateSearch =    mateSearch
+                   || (   MateSearch
+                       && rootPos.blast_on_capture()
+                       && rootDepth > 6
+                       && rootMoves[0].previousScore >= MateSearchScore
+                       && rootMoves[0].previousScore < VALUE_INFINITE);
+      mateProof = mateSearch && id() != 0;
 
       size_t pvFirst = 0;
       pvLast = 0;
@@ -465,6 +473,13 @@ void Thread::search() {
               delta = Value(17 * (1 + rootPos.captures_to_hand()));
               alpha = std::max(prev - delta,-VALUE_INFINITE);
               beta  = std::min(prev + delta, VALUE_INFINITE);
+
+              // Mate proof: search only for mates until one is found
+              if (mateProof && prev < VALUE_MATE_IN_MAX_PLY)
+              {
+                  alpha = VALUE_MATE_IN_MAX_PLY;
+                  beta  = VALUE_INFINITE;
+              }
 
               // Adjust trend based on root move's previousScore (dynamic contempt)
               int tr = 113 * prev / (abs(prev) + 147);
@@ -503,6 +518,10 @@ void Thread::search() {
                   && (bestValue <= alpha || bestValue >= beta)
                   && Time.elapsed() > 3000)
                   sync_cout << UCI::pv(rootPos, rootDepth, alpha, beta) << sync_endl;
+
+              // Mate proof: no mate at this depth, go to the next one
+              if (bestValue <= alpha && mateProof && alpha == VALUE_MATE_IN_MAX_PLY)
+                  break;
 
               // In case of failing low/high increase aspiration window and
               // re-search, otherwise exit the loop.
@@ -1019,7 +1038,9 @@ namespace {
         goto moves_loop;
 
     // Step 7. Futility pruning: child node (~50 Elo)
+    // (not in the mate proof: it would cut the defender's nodes by the static eval)
     if (   !PvNode
+        && !thisThread->mateProof
         &&  depth < 9 - 3 * pos.blast_on_capture()
         &&  eval - futility_margin(depth, improving) * (1 + pos.check_counting() + 2 * pos.must_capture() + pos.extinction_single_piece() + !pos.checking_permitted()) >= beta
         &&  eval < VALUE_KNOWN_WIN) // Do not return unproven wins
@@ -1027,6 +1048,7 @@ namespace {
 
     // Step 8. Null move search with verification search (~40 Elo)
     if (   !PvNode
+        && !thisThread->mateProof
         && (ss-1)->currentMove != MOVE_NULL
         && (ss-1)->statScore < 23767
         &&  eval >= beta
@@ -1083,6 +1105,7 @@ namespace {
     // If we have a good enough capture and a reduced search returns a value
     // much above beta, we can (almost) safely prune the previous move.
     if (   !PvNode
+        && !thisThread->mateProof
         &&  depth > 4
         &&  abs(beta) < VALUE_TB_WIN_IN_MAX_PLY
         // if value from transposition table is lower than probCutBeta, don't attempt probCut
