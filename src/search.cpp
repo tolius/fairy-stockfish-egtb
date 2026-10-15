@@ -289,6 +289,17 @@ void MainThread::search() {
       && rootMoves[0].pv[0] != MOVE_NONE)
       bestThread = Threads.get_best_thread();
 
+  // A helper thread is chosen by its last completed iteration (see get_best_thread()):
+  // put that result to the front, so that the PV line and the best move below use it
+  if (bestThread != this)
+  {
+      RootMoves& rms = bestThread->rootMoves;
+      auto it = std::find(rms.begin(), rms.end(), bestThread->completedBest.pv[0]);
+      assert(it != rms.end());
+      std::rotate(rms.begin(), it, it + 1);
+      rms[0] = bestThread->completedBest;
+  }
+
   bestPreviousScore = bestThread->rootMoves[0].score;
 
   // Send again PV info if we have a new best thread
@@ -556,7 +567,10 @@ void Thread::search() {
       }
 
       if (!Threads.stop)
+      {
           completedDepth = rootDepth;
+          completedBest = rootMoves[0];
+      }
 
       if (rootMoves[0].pv[0] != lastBestMove) {
          lastBestMove = rootMoves[0].pv[0];

@@ -71,6 +71,7 @@ public:
   StateInfo rootState;
   Search::RootMoves rootMoves;
   Depth rootDepth, completedDepth;
+  Search::RootMove completedBest{MOVE_NONE}; // rootMoves[0] after the iteration completedDepth
   CounterMoveHistory counterMoves;
   ButterflyHistory mainHistory;
   GateHistory gateHistory;

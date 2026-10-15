@@ -230,6 +230,7 @@ void ThreadPool::start_thinking(Position& pos, StateListPtr& states,
   {
       th->nodes = th->tbHits = th->nmpMinPly = th->bestMoveChanges = 0;
       th->rootDepth = th->completedDepth = 0;
+      th->completedBest = Search::RootMove(MOVE_NONE);
       th->rootMoves = rootMoves;
       th->rootPos.set(pos.variant(), pos.fen(), pos.is_chess960(), &th->rootState, th);
       th->rootState = setupStates->back();
@@ -244,25 +245,47 @@ Thread* ThreadPool::get_best_thread() const {
     std::map<Move, int64_t> votes;
     Value minScore = VALUE_NONE;
 
+    // A helper thread votes with its last completed iteration: in an interrupted one, the
+    // scores may be bounds (e.g. the upper bound of a first move that failed low), and the
+    // line printed for the best thread can't show that. MainThread::search() puts that
+    // result back to rootMoves[0] if a helper is chosen. The main thread votes with its
+    // current rootMoves[0] as before (its own line after the stop shows the bounds).
+    auto best = [this](const Thread* th) -> const Search::RootMove& {
+        return th == front() ? th->rootMoves[0] : th->completedBest;
+    };
+
+    // Mate proof threads (atomic, see search.cpp) search with a root window above all
+    // non-mate scores: until they find a mate, their scores are only upper bounds and
+    // their depths are not comparable, so they don't vote. The main thread never is one.
+    auto votes_ok = [&](const Thread* th) {
+        return    th == front()
+               || (   th->completedDepth > 0
+                   && (!th->mateProof || best(th).score > VALUE_MATE_IN_MAX_PLY));
+    };
+
     // Find minimum score of all threads
     for (Thread* th: *this)
-        minScore = std::min(minScore, th->rootMoves[0].score);
+        if (votes_ok(th))
+            minScore = std::min(minScore, best(th).score);
 
     // Vote according to score and depth, and select the best thread
     for (Thread* th : *this)
     {
-        votes[th->rootMoves[0].pv[0]] +=
-            (th->rootMoves[0].score - minScore + 14) * int(th->completedDepth);
+        if (!votes_ok(th))
+            continue;
 
-        if (abs(bestThread->rootMoves[0].score) >= VALUE_TB_WIN_IN_MAX_PLY)
+        votes[best(th).pv[0]] +=
+            (best(th).score - minScore + 14) * int(th->completedDepth);
+
+        if (abs(best(bestThread).score) >= VALUE_TB_WIN_IN_MAX_PLY)
         {
             // Make sure we pick the shortest mate / TB conversion or stave off mate the longest
-            if (th->rootMoves[0].score > bestThread->rootMoves[0].score)
+            if (best(th).score > best(bestThread).score)
                 bestThread = th;
         }
-        else if (   th->rootMoves[0].score >= VALUE_TB_WIN_IN_MAX_PLY
-                 || (   th->rootMoves[0].score > VALUE_TB_LOSS_IN_MAX_PLY
-                     && votes[th->rootMoves[0].pv[0]] > votes[bestThread->rootMoves[0].pv[0]]))
+        else if (   best(th).score >= VALUE_TB_WIN_IN_MAX_PLY
+                 || (   best(th).score > VALUE_TB_LOSS_IN_MAX_PLY
+                     && votes[best(th).pv[0]] > votes[best(bestThread).pv[0]]))
             bestThread = th;
     }
 
