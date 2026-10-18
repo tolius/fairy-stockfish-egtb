@@ -88,8 +88,9 @@ struct LimitsType {
 
   LimitsType() { // Init explicitly due to broken value-initialization of non POD in MSVC
     time[WHITE] = time[BLACK] = inc[WHITE] = inc[BLACK] = npmsec = movetime = TimePoint(0);
-    movestogo = depth = mate = perft = infinite = 0;
+    movestogo = depth = mate = perft = infinite = mateStop = 0;
     nodes = 0;
+    silent = false;
   }
 
   bool use_time_management() const {
@@ -100,6 +101,10 @@ struct LimitsType {
   TimePoint time[COLOR_NB], inc[COLOR_NB], npmsec, movetime, startTime;
   int movestogo, depth, mate, perft, infinite;
   int64_t nodes;
+  // Searches of a proof (see prove.cpp): no output and no TT aging (silent), stop as soon
+  // as a mate in at most mateStop plies is found
+  bool silent;
+  int mateStop;
 };
 
 extern LimitsType Limits;

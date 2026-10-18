@@ -26,6 +26,7 @@
 #include "evaluate.h"
 #include "movegen.h"
 #include "position.h"
+#include "prove.h"
 #include "search.h"
 #include "thread.h"
 #include "timeman.h"
@@ -172,6 +173,38 @@ namespace {
         }
 
     Threads.start_thinking(pos, states, limits, ponderMode);
+  }
+
+  // prove() is called when engine receives the "prove" command (see prove.h). The budget
+  // of "mate <moves>" is 2 * moves plies, as a mate score is (plies + 1) / 2 moves.
+
+  void prove(Position& pos, istringstream& is) {
+
+    Prove::Params params;
+    string token, error;
+
+    while (is >> token)
+        if (token == "mate")       { is >> params.plies; params.plies *= 2; }
+        else if (token == "plies") is >> params.plies;
+        else if (token == "nodes") is >> params.nodes;
+        else if (token == "move" && is >> token)
+        {
+            params.move = UCI::to_move(pos, token);
+            if (!params.move)
+                error = "illegal move " + token;
+        }
+
+    if (params.plies <= 0)
+        error = "prove needs \"mate <moves>\" or \"plies <plies>\"";
+    if (!error.empty())
+    {
+        sync_cout << "info string " << error << sync_endl;
+        sync_cout << "proofend fail plies 0 open 0 positions 0 searches 0 nodes 0 time 0" << sync_endl;
+        return;
+    }
+    params.plies = std::min(params.plies, MAX_PLY - 1);
+
+    Prove::start(pos, params);
   }
 
   // bench() is called when engine receives the "bench" command. Firstly
@@ -339,6 +372,13 @@ void UCI::loop(int argc, char* argv[]) {
       token.clear(); // Avoid a stale if getline() returns empty or blank line
       is >> skipws >> token;
 
+      // A proof runs in its own thread: "stop" and "quit" end it, "isready" is answered at
+      // once, and the other commands wait for it to finish
+      if (token == "quit" || token == "stop")
+          Prove::stop();
+      else if (!token.empty() && token != "isready" && token != "ponderhit")
+          Prove::wait();
+
       if (    token == "quit"
           ||  token == "stop")
           Threads.stop = true;
@@ -387,6 +427,7 @@ void UCI::loop(int argc, char* argv[]) {
               banmoves.push_back(UCI::to_move(pos, token));
       else if (token == "go")         go(pos, is, states, banmoves);
       else if (token == "position")   position(pos, is, states), banmoves.clear();
+      else if (token == "prove")      prove(pos, is);
       else if (token == "ucinewgame" || token == "usinewgame" || token == "uccinewgame") Search::clear();
       else if (token == "isready")    sync_cout << "readyok" << sync_endl;
 
@@ -424,6 +465,8 @@ void UCI::loop(int argc, char* argv[]) {
           sync_cout << "Unknown command: " << cmd << sync_endl;
 
   } while (token != "quit" && argc == i_start); // Command line args are one-shot
+
+  Prove::wait();
 }
 
 

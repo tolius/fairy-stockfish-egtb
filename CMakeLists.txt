@@ -49,6 +49,7 @@ set(APP_SRC
 	src/movepick.cpp
 	src/pawns.cpp
 	src/position.cpp
+	src/prove.cpp
 	src/psqt.cpp
 	src/search.cpp
 	src/thread.cpp

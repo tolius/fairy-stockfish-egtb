@@ -51,6 +51,7 @@ int probe_dtz(Position& pos, ProbeState* result);
 bool root_probe(Position& pos, Search::RootMoves& rootMoves);
 bool root_probe_wdl(Position& pos, Search::RootMoves& rootMoves);
 void rank_root_moves(Position& pos, Search::RootMoves& rootMoves);
+Value probe_dtw(Position& pos, int ply);
 
 inline std::ostream& operator<<(std::ostream& os, const WDLScore v) {
 

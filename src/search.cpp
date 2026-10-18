@@ -220,9 +220,13 @@ void MainThread::search() {
 
   Color us = rootPos.side_to_move();
   Time.init(rootPos, Limits, us, rootPos.game_ply());
-  TT.new_search();
-
-  Eval::NNUE::verify();
+  // The searches of a proof keep the TT generation: the entries of the search that found
+  // the mate are its best hints and shouldn't age
+  if (!Limits.silent)
+  {
+      TT.new_search();
+      Eval::NNUE::verify(); // prints which evaluation is used
+  }
 
   if (rootMoves.empty() || (CurrentProtocol == XBOARD && rootPos.is_optional_game_end()))
   {
@@ -242,7 +246,7 @@ void MainThread::search() {
                               : "0-1 {Black wins}")
                           << sync_endl;
       }
-      else
+      else if (!Limits.silent)
       sync_cout << "info depth 0 score "
                 << UCI::value(result)
                 << sync_endl;
@@ -301,6 +305,10 @@ void MainThread::search() {
   }
 
   bestPreviousScore = bestThread->rootMoves[0].score;
+
+  // A search of a proof: the prover reads the result from bestThread->rootMoves[0]
+  if (Limits.silent)
+      return;
 
   // Send again PV info if we have a new best thread
   if (bestThread != this)
@@ -527,7 +535,8 @@ void Thread::search() {
               if (   mainThread
                   && multiPV == 1
                   && (bestValue <= alpha || bestValue >= beta)
-                  && Time.elapsed() > 3000)
+                  && Time.elapsed() > 3000
+                  && !Limits.silent)
                   sync_cout << UCI::pv(rootPos, rootDepth, alpha, beta) << sync_endl;
 
               // Mate proof: no mate at this depth, go to the next one
@@ -562,7 +571,8 @@ void Thread::search() {
           std::stable_sort(rootMoves.begin() + pvFirst, rootMoves.begin() + pvIdx + 1);
 
           if (    mainThread
-              && (Threads.stop || pvIdx + 1 == multiPV || Time.elapsed() > 3000))
+              && (Threads.stop || pvIdx + 1 == multiPV || Time.elapsed() > 3000)
+              && !Limits.silent)
               sync_cout << UCI::pv(rootPos, rootDepth, alpha, beta) << sync_endl;
       }
 
@@ -581,6 +591,12 @@ void Thread::search() {
       if (false &&   Limits.mate
           && bestValue >= VALUE_MATE_IN_MAX_PLY
           && VALUE_MATE - bestValue <= 2 * Limits.mate)
+          Threads.stop = true;
+
+      // A search of a proof: a mate within its budget is enough (the prover checks it)
+      if (   Limits.mateStop
+          && bestValue >= VALUE_MATE_IN_MAX_PLY
+          && VALUE_MATE - bestValue <= Limits.mateStop)
           Threads.stop = true;
 
       if (!mainThread)
@@ -898,52 +914,21 @@ namespace {
     if (!rootNode && TB::Cardinality)
     {
         int piecesCount = pos.count<ALL_PIECES>();
-        using namespace egtb;
+        Value tbValue = TB::probe_dtw(pos, ss->ply);
 
-        if (   piecesCount <= TB::Cardinality
-            && !TB_Reader::tb_cache.empty()
-            //&& pos.rule50_count() == 0
-            && Options["UCI_Variant"] == TB_VARIANT_NAME.data() // a literal, null-terminated
-            && !pos.can_castle(ANY_CASTLING))
+        if (tbValue != VALUE_NONE)
         {
-            int16_t val = egtb::NONE;
-            uint8_t dtz = egtb::DTZ_NONE;
-            bool is_err = TB_Reader::probe_EGTB(pos, val, dtz);
-
             // Force check of time on the next occasion
             if (thisThread == Threads.main())
                 static_cast<MainThread*>(thisThread)->callsCnt = 0;
 
-            if (!is_err) // && val != 0)
-            {
+            thisThread->tbHits.fetch_add(1, std::memory_order_relaxed);
 
-                if (dtz + pos.rule50_count() >= 100)
-                    val = egtb::DRAW;
+            tte->save(posKey, value_to_tt(tbValue, ss->ply), ss->ttPv, BOUND_EXACT,
+                std::min(MAX_PLY - 1, depth + 6),
+                MOVE_NONE, VALUE_NONE);
 
-                thisThread->tbHits.fetch_add(1, std::memory_order_relaxed);
-
-                int drawScore = TB::UseRule50 ? 1 : 0;
-
-                // val: plies to the end of the game, > 0 if the side to move wins. 0 is a
-                // game end: antichess: a win (no pieces or no moves left), atomic: a loss
-                // (checkmated)
-#ifdef ATOMIC
-                const bool is_win = val > 0;
-#else
-                const bool is_win = val >= 0;
-#endif
-                // use the range VALUE_MATE_IN_MAX_PLY to VALUE_TB_WIN_IN_MAX_PLY to score
-                value = val == egtb::DRAW ? VALUE_DRAW
-                    : is_win ? VALUE_MATE - (int)val - ss->ply
-                    : -VALUE_MATE - (int)val + ss->ply;
-                Bound b = BOUND_EXACT;
-
-                tte->save(posKey, value_to_tt(value, ss->ply), ss->ttPv, b,
-                    std::min(MAX_PLY - 1, depth + 6),
-                    MOVE_NONE, VALUE_NONE);
-
-                return value;
-            }
+            return tbValue;
         }
         else if (TB::Cardinality && piecesCount <= TB::Cardinality
             && (piecesCount <  TB::Cardinality || depth >= TB::ProbeDepth)
@@ -1254,7 +1239,7 @@ moves_loop: // When in check, search starts from here
 
       ss->moveCount = ++moveCount;
 
-      if (rootNode && thisThread == Threads.main() && Time.elapsed() > 3000 && is_uci_dialect(CurrentProtocol))
+      if (rootNode && thisThread == Threads.main() && Time.elapsed() > 3000 && is_uci_dialect(CurrentProtocol) && !Limits.silent)
           sync_cout << "info depth " << depth
                     << " currmove " << UCI::move(pos, move)
                     << " currmovenumber " << moveCount + thisThread->pvIdx << sync_endl;
@@ -2283,6 +2268,43 @@ void Tablebases::rank_root_moves(Position& pos, Search::RootMoves& rootMoves) {
         for (auto& m : rootMoves)
             m.tbRank = 0;
     }
+}
+
+
+/// Tablebases::probe_dtw() probes the DTW tables of the build's variant (up to Cardinality
+/// pieces). Returns the value of the position for the side to move at the given ply, a mate
+/// score for a win or a loss, or VALUE_NONE if the position is not in the tables.
+
+Value Tablebases::probe_dtw(Position& pos, int ply) {
+
+    using namespace egtb;
+
+    if (   pos.count<ALL_PIECES>() > Cardinality
+        || TB_Reader::tb_cache.empty()
+        || !(Options["UCI_Variant"] == TB_VARIANT_NAME.data()) // a literal, null-terminated
+        || pos.can_castle(ANY_CASTLING))
+        return VALUE_NONE;
+
+    int16_t val = egtb::NONE;
+    uint8_t dtz = egtb::DTZ_NONE;
+    if (TB_Reader::probe_EGTB(pos, val, dtz))
+        return VALUE_NONE;
+
+    if (dtz + pos.rule50_count() >= 100)
+        val = egtb::DRAW;
+
+    // val: plies to the end of the game, > 0 if the side to move wins. 0 is a
+    // game end: antichess: a win (no pieces or no moves left), atomic: a loss
+    // (checkmated)
+#ifdef ATOMIC
+    const bool is_win = val > 0;
+#else
+    const bool is_win = val >= 0;
+#endif
+    // use the range VALUE_MATE_IN_MAX_PLY to VALUE_TB_WIN_IN_MAX_PLY to score
+    return val == egtb::DRAW ? VALUE_DRAW
+         : is_win ? VALUE_MATE - (int)val - ply
+         : -VALUE_MATE - (int)val + ply;
 }
 
 } // namespace Stockfish
