@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstring>   // For std::memset
 #include <iostream>
+#include <mutex>
 #include <sstream>
 
 #include "evaluate.h"
@@ -89,6 +90,27 @@ namespace {
 #endif
   // Root score of the previous iteration to switch the mate search on
   constexpr Value MateSearchScore = Value(15 * PawnValueEg);
+
+  // Root split (antichess). The winning move is often one that the evaluation dislikes, e.g.
+  // a piece sacrifice: it is sorted late at the root and searched with reductions, so the
+  // engine doesn't see the mate behind it, although it finds it at once when it searches only
+  // this move. From depth RootSplitDepth on, the last half of the helper threads split the
+  // root moves among themselves (each searches only its share, about 6 moves with 12 threads),
+  // and the other threads search normally. Needs at least 2 such threads (5 threads in all).
+  // The evaluation doesn't tell which side wins (it can be wrong by 10 pawns in won positions),
+  // so the split doesn't depend on the score.
+  constexpr Depth RootSplitDepth = 7;
+
+  // The best mate found by a helper thread (antichess): the main thread prints it at once and
+  // searches its move first in the next iteration (the GUI only sees the main thread's lines)
+  struct HelperMate {
+    std::mutex mutex;
+    Value score = -VALUE_INFINITE;
+    Depth depth = 0;
+    int selDepth = 0;
+    std::vector<Move> pv;
+    bool printed = true;
+  } helperMate;
 
   // Can the opponent blast the king of the side to move: capture a piece next to it (or the
   // king itself) without blasting its own king? The atomic king is a pseudo-royal commoner.
@@ -253,6 +275,12 @@ void MainThread::search() {
   }
   else
   {
+      {
+          std::lock_guard<std::mutex> lock(helperMate.mutex);
+          helperMate.score = -VALUE_INFINITE;
+          helperMate.pv.clear();
+          helperMate.printed = true;
+      }
       Threads.start_searching(); // start non-main threads
       Thread::search();          // main thread start searching
   }
@@ -437,6 +465,7 @@ void Thread::search() {
   multiPV = std::min(multiPV, rootMoves.size());
   mateSearch = false;
   mateProof = false;
+  bool rootSplit = false;
   ttHitAverage = TtHitAverageWindow * TtHitAverageResolution / 2;
 
   trend = SCORE_ZERO;
@@ -457,6 +486,21 @@ void Thread::search() {
       for (RootMove& rm : rootMoves)
           rm.previousScore = rm.score;
 
+      // The main thread searches a better mate of a helper thread first
+      if (mainThread)
+      {
+          std::lock_guard<std::mutex> lock(helperMate.mutex);
+          auto it = helperMate.pv.empty() ? rootMoves.end()
+                                          : std::find(rootMoves.begin(), rootMoves.end(), helperMate.pv[0]);
+          if (it != rootMoves.end() && helperMate.score > rootMoves[0].previousScore)
+          {
+              std::rotate(rootMoves.begin(), it, it + 1);
+              rootMoves[0].score = rootMoves[0].previousScore = helperMate.score;
+              rootMoves[0].selDepth = helperMate.selDepth;
+              rootMoves[0].pv = helperMate.pv;
+          }
+      }
+
       mateSearch =    mateSearch
                    || (   MateSearch
                        && rootPos.blast_on_capture()
@@ -464,6 +508,27 @@ void Thread::search() {
                        && rootMoves[0].previousScore >= MateSearchScore
                        && rootMoves[0].previousScore < VALUE_INFINITE);
       mateProof = mateSearch && id() != 0;
+
+      // Root split (antichess): this thread keeps its share of the root moves. The moves are
+      // sorted in a fixed order, so that together the threads cover all of them.
+      size_t splitters = (Threads.size() - 1) / 2;
+      size_t firstSplitter = Threads.size() - splitters;
+      if (   !rootSplit
+          && rootPos.must_capture()
+          && rootDepth >= RootSplitDepth
+          && splitters >= 2
+          && id() >= firstSplitter)
+      {
+          rootSplit = true;
+          size_t k = id() - firstSplitter;
+          RootMoves all = rootMoves, share;
+          std::sort(all.begin(), all.end(), [](const RootMove& a, const RootMove& b) { return a.pv[0] < b.pv[0]; });
+          for (size_t i = 0; i < all.size(); ++i)
+              if (all.size() >= splitters ? i % splitters == k : i == k % all.size())
+                  share.push_back(all[i]);
+          rootMoves = share;
+          multiPV = std::min(multiPV, rootMoves.size());
+      }
 
       size_t pvFirst = 0;
       pvLast = 0;
@@ -492,6 +557,15 @@ void Thread::search() {
               delta = Value(17 * (1 + rootPos.captures_to_hand()));
               alpha = std::max(prev - delta,-VALUE_INFINITE);
               beta  = std::min(prev + delta, VALUE_INFINITE);
+
+              // Root split: no score of the previous iteration (the best move went to another
+              // thread): a full window, an aspiration window at -VALUE_INFINITE would fail high
+              // again and again, each time at a lower depth
+              if (rootSplit && prev == -VALUE_INFINITE)
+              {
+                  alpha = -VALUE_INFINITE;
+                  beta  =  VALUE_INFINITE;
+              }
 
               // Mate proof: search only for mates until one is found
               if (mateProof && prev < VALUE_MATE_IN_MAX_PLY)
@@ -580,6 +654,22 @@ void Thread::search() {
       {
           completedDepth = rootDepth;
           completedBest = rootMoves[0];
+
+          // A helper thread publishes its mate for the main thread
+          if (   !mainThread
+              && rootPos.must_capture()
+              && rootMoves[0].score >= VALUE_MATE_IN_MAX_PLY)
+          {
+              std::lock_guard<std::mutex> lock(helperMate.mutex);
+              if (rootMoves[0].score > helperMate.score)
+              {
+                  helperMate.score = rootMoves[0].score;
+                  helperMate.depth = rootDepth;
+                  helperMate.selDepth = rootMoves[0].selDepth;
+                  helperMate.pv = rootMoves[0].pv;
+                  helperMate.printed = false;
+              }
+          }
       }
 
       if (rootMoves[0].pv[0] != lastBestMove) {
@@ -2090,6 +2180,32 @@ void MainThread::check_time() {
   {
       lastInfoTime = tick;
       dbg_print();
+  }
+
+  // Print a better mate of a helper thread at once
+  if (!Limits.silent)
+  {
+      std::lock_guard<std::mutex> lock(helperMate.mutex);
+      if (!helperMate.printed)
+      {
+          helperMate.printed = true;
+          if (helperMate.score > completedBest.score || completedBest.pv.empty())
+          {
+              uint64_t nodesSearched = Threads.nodes_searched();
+              std::stringstream ss;
+              ss << "info depth " << std::max(helperMate.depth, rootDepth)
+                 << " seldepth " << helperMate.selDepth
+                 << " multipv 1 score " << UCI::value(helperMate.score)
+                 << " nodes " << nodesSearched
+                 << " nps " << nodesSearched * 1000 / (elapsed + 1)
+                 << " tbhits " << Threads.tb_hits()
+                 << " time " << elapsed
+                 << " pv";
+              for (Move m : helperMate.pv)
+                  ss << " " << UCI::move(rootPos, m);
+              sync_cout << ss.str() << sync_endl;
+          }
+      }
   }
 
   // We should not stop pondering until told so by the GUI
