@@ -173,27 +173,6 @@ string engine_info(bool to_uci, bool to_xboard) {
 
 /// compiler_info() returns a string trying to describe the compiler we use
 
-
-#ifdef _MSC_VER
-#   if defined(__AVX__) || defined(__AVX2__) || defined(__AVX512BW__)
-#       define USE_SSE41
-#       define USE_SSSE3
-#       define USE_SSE2
-#   endif
-#   ifdef __AVX2__
-#       define USE_AVX2
-#   endif
-#   ifdef __AVX512BW__ 
-#       define USE_AVX512
-#   endif
-#   ifndef __VERSION__
-#       define STR_HELPER(x) #x
-#       define STR(x) STR_HELPER(x)
-#       define __VERSION__ "MSC " STR(_MSC_VER)
-#   endif
-//USE_VNNI USE_MMX USE_NEON
-#endif
-
 std::string compiler_info() {
 
   #define stringify2(x) #x
