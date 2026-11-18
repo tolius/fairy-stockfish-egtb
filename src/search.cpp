@@ -101,15 +101,14 @@ namespace {
   // so the split doesn't depend on the score.
   constexpr Depth RootSplitDepth = 7;
 
-  // The best mate found by a helper thread (antichess): the main thread prints it at once and
-  // searches its move first in the next iteration (the GUI only sees the main thread's lines)
+  // The best mate found by a helper thread (antichess), a hint: the main thread searches its move
+  // first in the next iteration and prints the mate only if it confirms it (the GUI only sees the
+  // main thread's lines; a helper's mate can be wrong, e.g. a mate in 9 against 18 of 20 replies)
   struct HelperMate {
     std::mutex mutex;
     Value score = -VALUE_INFINITE;
-    Depth depth = 0;
     int selDepth = 0;
     std::vector<Move> pv;
-    bool printed = true;
   } helperMate;
 
   // Can the opponent blast the king of the side to move: capture a piece next to it (or the
@@ -279,7 +278,6 @@ void MainThread::search() {
           std::lock_guard<std::mutex> lock(helperMate.mutex);
           helperMate.score = -VALUE_INFINITE;
           helperMate.pv.clear();
-          helperMate.printed = true;
       }
       Threads.start_searching(); // start non-main threads
       Thread::search();          // main thread start searching
@@ -466,6 +464,10 @@ void Thread::search() {
   mateSearch = false;
   mateProof = false;
   bool rootSplit = false;
+  // Main thread: a helper's mate is searched first in this iteration (hintScore), and the root moves
+  // before it was put to the front (restored if the iteration is stopped before it confirms the mate)
+  Value hintScore = VALUE_NONE;
+  RootMoves beforeHint;
   ttHitAverage = TtHitAverageWindow * TtHitAverageResolution / 2;
 
   trend = SCORE_ZERO;
@@ -487,6 +489,7 @@ void Thread::search() {
           rm.previousScore = rm.score;
 
       // The main thread searches a better mate of a helper thread first
+      hintScore = VALUE_NONE;
       if (mainThread)
       {
           std::lock_guard<std::mutex> lock(helperMate.mutex);
@@ -494,6 +497,8 @@ void Thread::search() {
                                           : std::find(rootMoves.begin(), rootMoves.end(), helperMate.pv[0]);
           if (it != rootMoves.end() && helperMate.score > rootMoves[0].previousScore)
           {
+              hintScore = helperMate.score;
+              beforeHint = rootMoves;
               std::rotate(rootMoves.begin(), it, it + 1);
               rootMoves[0].score = rootMoves[0].previousScore = helperMate.score;
               rootMoves[0].selDepth = helperMate.selDepth;
@@ -641,6 +646,25 @@ void Thread::search() {
               assert(alpha >= -VALUE_INFINITE && beta <= VALUE_INFINITE);
           }
 
+          // A helper's mate searched first (see above): a stop before its line is complete restores
+          // the root moves of the previous iteration (the line would show the unconfirmed mate); a
+          // complete line confirms or refutes the mate (then it isn't searched first again)
+          if (mainThread && pvIdx == 0 && hintScore != VALUE_NONE)
+          {
+              if (Threads.stop)
+                  rootMoves = beforeHint;
+              else if (rootMoves[0].score < hintScore)
+              {
+                  std::lock_guard<std::mutex> lock(helperMate.mutex);
+                  if (helperMate.score == hintScore)
+                  {
+                      helperMate.score = -VALUE_INFINITE;
+                      helperMate.pv.clear();
+                  }
+              }
+              hintScore = VALUE_NONE;
+          }
+
           // Sort the PV lines searched so far and update the GUI
           std::stable_sort(rootMoves.begin() + pvFirst, rootMoves.begin() + pvIdx + 1);
 
@@ -664,10 +688,8 @@ void Thread::search() {
               if (rootMoves[0].score > helperMate.score)
               {
                   helperMate.score = rootMoves[0].score;
-                  helperMate.depth = rootDepth;
                   helperMate.selDepth = rootMoves[0].selDepth;
                   helperMate.pv = rootMoves[0].pv;
-                  helperMate.printed = false;
               }
           }
       }
@@ -2180,32 +2202,6 @@ void MainThread::check_time() {
   {
       lastInfoTime = tick;
       dbg_print();
-  }
-
-  // Print a better mate of a helper thread at once
-  if (!Limits.silent)
-  {
-      std::lock_guard<std::mutex> lock(helperMate.mutex);
-      if (!helperMate.printed)
-      {
-          helperMate.printed = true;
-          if (helperMate.score > completedBest.score || completedBest.pv.empty())
-          {
-              uint64_t nodesSearched = Threads.nodes_searched();
-              std::stringstream ss;
-              ss << "info depth " << std::max(helperMate.depth, rootDepth)
-                 << " seldepth " << helperMate.selDepth
-                 << " multipv 1 score " << UCI::value(helperMate.score)
-                 << " nodes " << nodesSearched
-                 << " nps " << nodesSearched * 1000 / (elapsed + 1)
-                 << " tbhits " << Threads.tb_hits()
-                 << " time " << elapsed
-                 << " pv";
-              for (Move m : helperMate.pv)
-                  ss << " " << UCI::move(rootPos, m);
-              sync_cout << ss.str() << sync_endl;
-          }
-      }
   }
 
   // We should not stop pondering until told so by the GUI

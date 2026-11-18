@@ -257,10 +257,17 @@ Thread* ThreadPool::get_best_thread() const {
     // Mate proof threads (atomic, see search.cpp) search with a root window above all
     // non-mate scores: until they find a mate, their scores are only upper bounds and
     // their depths are not comparable, so they don't vote. The main thread never is one.
+    // Antichess: a helper's mate better than the main thread's result is only a hint (see
+    // search.cpp: the main thread searches it first and reports it if it confirms it), so it
+    // doesn't vote either. Such mates can be wrong (e.g. a mate in 9 against 18 of 20 replies).
+    const bool isMateHint = front()->rootPos.must_capture();
     auto votes_ok = [&](const Thread* th) {
         return    th == front()
                || (   th->completedDepth > 0
-                   && (!th->mateProof || best(th).score > VALUE_MATE_IN_MAX_PLY));
+                   && (!th->mateProof || best(th).score > VALUE_MATE_IN_MAX_PLY)
+                   && !(   isMateHint
+                        && best(th).score >= VALUE_MATE_IN_MAX_PLY
+                        && best(th).score > best(front()).score));
     };
 
     // Find minimum score of all threads
