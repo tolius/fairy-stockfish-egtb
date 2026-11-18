@@ -24,9 +24,20 @@
 
 namespace Stockfish {
 
-/// TTEntry struct is the 12 bytes transposition table entry, defined as below:
+/// The number of key bits stored in a TTEntry (CMake option TT_KEY_BITS). A position matches an
+/// entry if these low bits of its key match; the cluster is picked by the high bits. Fewer bits
+/// give more entries per cluster but more false matches (hash collisions, which can give wrong
+/// mate scores): 16 bits (official SF) 5 entries, 32 or 48 bits 4 entries (the same 16 bytes, so 48
+/// checks the whole key with at least 2^16 clusters, i.e. Hash >= 4 MB), 64 bits 3 entries.
+#ifndef TT_KEY_BITS
+#define TT_KEY_BITS 16
+#endif
+static_assert(TT_KEY_BITS == 16 || TT_KEY_BITS == 32 || TT_KEY_BITS == 48 || TT_KEY_BITS == 64,
+              "TT_KEY_BITS must be 16, 32, 48 or 64");
+
+/// TTEntry struct is the transposition table entry (12, 16, 16 or 20 bytes), defined as below:
 ///
-/// key        16 bit
+/// key        16 bit (bits 0-15)
 /// depth       8 bit
 /// generation  5 bit
 /// pv node     1 bit
@@ -34,6 +45,7 @@ namespace Stockfish {
 /// move       32 bit (official SF: 16 bit)
 /// value      16 bit
 /// eval value 16 bit
+/// key        16, 32 or 48 bit (bits 16-31, 16-47 or 16-63) if TT_KEY_BITS is 32, 48 or 64
 
 struct TTEntry {
 
@@ -48,12 +60,46 @@ struct TTEntry {
 private:
   friend class TranspositionTable;
 
+  // The stored key bits match those of k (the low 16 bits are compared first: they mostly differ)
+  bool has_key(Key k) const {
+    return key16 == (uint16_t)k
+#if TT_KEY_BITS == 32
+        && key16hi == (uint16_t)(k >> 16)
+#elif TT_KEY_BITS >= 48
+        && key32hi == (uint32_t)(k >> 16)
+#endif
+#if TT_KEY_BITS == 64
+        && key16top == (uint16_t)(k >> 48)
+#endif
+        ;
+  }
+
+  void set_key(Key k) {
+    key16 = (uint16_t)k;
+#if TT_KEY_BITS == 32
+    key16hi = (uint16_t)(k >> 16);
+#elif TT_KEY_BITS >= 48
+    key32hi = (uint32_t)(k >> 16);
+#endif
+#if TT_KEY_BITS == 64
+    key16top = (uint16_t)(k >> 48);
+#endif
+  }
+
   uint16_t key16;
   uint8_t  depth8;
   uint8_t  genBound8;
   uint32_t move32;
   int16_t  value16;
   int16_t  eval16;
+#if TT_KEY_BITS == 32
+  uint16_t key16hi;
+#elif TT_KEY_BITS >= 48
+  uint32_t key32hi;
+#endif
+#if TT_KEY_BITS == 64
+  uint16_t key16top;
+#endif
 };
 
 
@@ -65,11 +111,11 @@ private:
 
 class TranspositionTable {
 
-  static constexpr int ClusterSize = 5;
+  // As many entries as fit in a cache line of 64 bytes (5, 4, 4 or 3)
+  static constexpr int ClusterSize = int(64 / sizeof(TTEntry));
 
-  struct Cluster {
+  struct alignas(64) Cluster { // padded to 64 bytes
     TTEntry entry[ClusterSize];
-    char padding[4]; // Pad to 64 bytes
   };
 
   static_assert(sizeof(Cluster) == 64, "Unexpected Cluster size");

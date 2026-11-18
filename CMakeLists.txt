@@ -42,6 +42,16 @@ if(NOT EGTB_VARIANT MATCHES "^(ANTI|ATOMIC)$")
 endif()
 message(STATUS "EGTB variant: ${EGTB_VARIANT}")
 
+# Key bits per TT entry (see tt.h): 16 (official SF, 5 entries per cluster), 32 or 48 (4 entries,
+# the same size, so 48 checks the whole key), 64 (3 entries). More bits: fewer hash collisions,
+# which can give wrong mate scores, but fewer entries in the same memory
+set(TT_KEY_BITS "48" CACHE STRING "Key bits per TT entry: 16, 32, 48 or 64")
+set_property(CACHE TT_KEY_BITS PROPERTY STRINGS 16 32 48 64)
+if(NOT TT_KEY_BITS MATCHES "^(16|32|48|64)$")
+	message(FATAL_ERROR "TT_KEY_BITS must be 16, 32, 48 or 64, not '${TT_KEY_BITS}'")
+endif()
+message(STATUS "TT key bits: ${TT_KEY_BITS}")
+
 add_subdirectory(src/egtb/dictzip)
 
 project(fairySF_egtb LANGUAGES CXX)
@@ -106,6 +116,7 @@ target_compile_definitions(${PROJECT_NAME}
 	PRIVATE ${EGTB_VARIANT}
 	PRIVATE NNUE_EMBEDDING_OFF
 	PRIVATE UCI_INFO_OUTPUT
+	PRIVATE TT_KEY_BITS=${TT_KEY_BITS}
 )
 if(IS_SOLVER)
 	target_compile_definitions(${PROJECT_NAME}
