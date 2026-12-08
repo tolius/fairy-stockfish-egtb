@@ -29,9 +29,9 @@ namespace {
   // How often the progress is printed
   constexpr TimePoint InfoInterval = 10000;
 
-  // The searches at attacker nodes without a usable hint: nodes per search (at most the rest
-  // of the budget of the reply) and searches per node (the moves that failed are excluded)
-  constexpr int64_t SearchNodes = 1500000;
+  // The searches at attacker nodes without a usable hint: searches per node (the moves that
+  // failed are excluded); nodes per search: Params::searchNodes (at most the rest of the budget
+  // of the reply)
   constexpr int Tries = 2;
 
   bool contains(const std::vector<Move>& moves, Move m) {
@@ -491,7 +491,7 @@ namespace {
     limits.silent = true;
     limits.mateStop = budget;
     // Not beyond the node budget of the reply
-    limits.nodes = SearchNodes;
+    limits.nodes = params.searchNodes;
     if (replyEnd)
         limits.nodes = std::min(limits.nodes, std::max(int64_t(1), int64_t(replyEnd) - int64_t(nodes)));
     for (Move m : moves)

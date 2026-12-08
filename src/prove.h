@@ -22,7 +22,12 @@ class Position;
 /// searches and the positions the prover visits). Then the replies whose share ran out get
 /// the rest of the budget. A reply that isn't proven stays open.
 ///
-/// prove mate <moves> | plies <plies> [nodes <n>] [move <move>]
+/// prove mate <moves> | plies <plies> [nodes <n>] [searchnodes <n>] [move <move>]
+///
+/// searchnodes: the node limit of each search of the proof (at most what is left of the share
+/// of the reply), default 1500000. An attacker node whose search finds no mate in its budget
+/// fails ("open fail"), so a mate the searches miss makes the proof fail too: a retry with a
+/// larger limit (and budget) tells such a mate from one that doesn't exist.
 ///
 /// Output:
 /// proof <fen> <move> <plies>   an attacker move, plies to the end of the game (at most); the
@@ -42,6 +47,7 @@ namespace Prove {
 struct Params {
   int plies = 0;              // the proof is at most that long
   int64_t nodes = 0;          // the node budget, shared by the defender replies (0: no limit)
+  int64_t searchNodes = 1500000; // the node limit of each search of the proof (searchnodes)
   Move move = MOVE_NONE;      // the root move (MOVE_NONE: the TT move)
 };
 

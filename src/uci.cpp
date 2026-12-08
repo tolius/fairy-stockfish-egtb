@@ -187,6 +187,12 @@ namespace {
         if (token == "mate")       { is >> params.plies; params.plies *= 2; }
         else if (token == "plies") is >> params.plies;
         else if (token == "nodes") is >> params.nodes;
+        else if (token == "searchnodes")
+        {
+            is >> params.searchNodes;
+            if (params.searchNodes <= 0)
+                error = "searchnodes must be positive";
+        }
         else if (token == "move" && is >> token)
         {
             params.move = UCI::to_move(pos, token);
